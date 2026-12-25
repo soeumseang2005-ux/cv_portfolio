@@ -1,0 +1,3 @@
+Skill icons: Devicon (MIT), LobeHub Icons (MIT), Material Design Icons (Apache 2.0),
+Arcticons - Gamma and Microsoft Math - (CC BY-SA 4.0). Logos belong to their owners.
+Word and Excel icons: vscode-icons (CC BY-SA 4.0).
