@@ -180,28 +180,31 @@ class Frosted extends StatelessWidget {
     this.radius = 16,
     this.padding = const EdgeInsets.all(24),
     this.border = Colors.white,
+    this.blur = false,
   });
   final Widget child;
   final double radius;
   final EdgeInsets padding;
   final Color border;
+  final bool blur;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(radius),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-      child: Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: const Color(0x8CFFFFFF),
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: border),
-        ),
-        child: child,
+  Widget build(BuildContext context) {
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: Color(blur ? 0x8CFFFFFF : 0xD9FFFFFF),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: border),
       ),
-    ),
-  );
+      child: child,
+    );
+    if (!blur) return box;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: box),
+    );
+  }
 }
 
 /// Cuts two opposite corners, like the buttons and pictures on the website.

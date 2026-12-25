@@ -183,6 +183,14 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final name in ['a', 'b']) {
+      precacheImage(AssetImage('assets/images/portrait-$name.webp'), context);
+    }
+  }
+
+  @override
   void dispose() {
     _ticker.dispose();
     _wipe.dispose();
@@ -239,7 +247,7 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
         k == 0 ? blob.moveTo(p.dx, p.dy) : blob.lineTo(p.dx, p.dy);
       }
       blob.close();
-      path = Path.combine(PathOperation.union, path, blob);
+      path.addPath(blob, Offset.zero);
     }
     return path;
   }
@@ -248,55 +256,57 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      AspectRatio(
-        aspectRatio: 1340 / 1240,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final radius = box.maxWidth * .075;
-            return MouseRegion(
-              onHover: (e) => _move(e.localPosition),
-              child: GestureDetector(
-                onTapDown: (d) => _move(d.localPosition),
-                onHorizontalDragUpdate: (d) => _move(d.localPosition),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _picture(_second),
-                    if (_drops.isNotEmpty) ...[
-                      ClipPath(
-                        clipper: _Shape(_liquid(radius, 4)),
-                        child: const ColoredBox(color: yellow),
-                      ),
-                      ClipPath(
-                        clipper: _Shape(_liquid(radius, 0)),
-                        child: ColoredBox(color: paper, child: _picture(!_second)),
+      RepaintBoundary(
+        child: AspectRatio(
+          aspectRatio: 1340 / 1240,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final radius = box.maxWidth * .075;
+              return MouseRegion(
+                onHover: (e) => _move(e.localPosition),
+                child: GestureDetector(
+                  onTapDown: (d) => _move(d.localPosition),
+                  onHorizontalDragUpdate: (d) => _move(d.localPosition),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _picture(_second),
+                      if (_drops.isNotEmpty) ...[
+                        ClipPath(
+                          clipper: _Shape(_liquid(radius, 4)),
+                          child: const ColoredBox(color: yellow),
+                        ),
+                        ClipPath(
+                          clipper: _Shape(_liquid(radius, 0)),
+                          child: ColoredBox(color: paper, child: _picture(!_second)),
+                        ),
+                      ],
+                      AnimatedBuilder(
+                        animation: _wipe,
+                        builder: (context, _) {
+                          if (_wipe.value == 0) return const SizedBox.shrink();
+                          final v = Curves.easeInOut.transform(_wipe.value);
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipPath(
+                                clipper: _Wave(v, 6),
+                                child: const ColoredBox(color: yellow),
+                              ),
+                              ClipPath(
+                                clipper: _Wave(v, 0),
+                                child: ColoredBox(color: paper, child: _picture(!_second)),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
-                    AnimatedBuilder(
-                      animation: _wipe,
-                      builder: (context, _) {
-                        if (_wipe.value == 0) return const SizedBox.shrink();
-                        final v = Curves.easeInOut.transform(_wipe.value);
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            ClipPath(
-                              clipper: _Wave(v, 6),
-                              child: const ColoredBox(color: yellow),
-                            ),
-                            ClipPath(
-                              clipper: _Wave(v, 0),
-                              child: ColoredBox(color: paper, child: _picture(!_second)),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
       const SizedBox(height: 8),

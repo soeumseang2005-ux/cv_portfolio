@@ -65,14 +65,19 @@ class _HomeState extends State<Home> {
         children: [
           SingleChildScrollView(
             controller: _scroll,
-            child: CustomPaint(
-              painter: const Contours(),
-              child: Column(
-                children: [
-                  Center(child: Hero0(onProjects: () => _goTo(4))),
-                  for (var i = 0; i < sections.length; i++) KeyedSubtree(key: _keys[i], child: sections[i]),
-                ],
-              ),
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: RepaintBoundary(child: CustomPaint(painter: Contours(), isComplex: true)),
+                ),
+                Column(
+                  children: [
+                    Center(child: Hero0(onProjects: () => _goTo(4))),
+                    for (var i = 0; i < sections.length; i++)
+                      RepaintBoundary(key: _keys[i], child: sections[i]),
+                  ],
+                ),
+              ],
             ),
           ),
           Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: _navBar(context))),
@@ -90,6 +95,7 @@ class _HomeState extends State<Home> {
       ),
       child: Frosted(
         radius: 40,
+        blur: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: child,
       ),
