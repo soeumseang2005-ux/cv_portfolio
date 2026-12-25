@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -155,9 +156,12 @@ class Portrait extends StatefulWidget {
 }
 
 class _Drop {
-  _Drop(this.at, this.born);
+  _Drop(this.at, this.born, this.from);
   final Offset at;
   final Duration born;
+
+  /// Where the finger was just before, so the two points are joined into one tail.
+  final Offset from;
 }
 
 class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
@@ -172,10 +176,15 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
   Duration _now = Duration.zero;
   Duration _base = Duration.zero;
   bool _second = false;
+  final _frame = ValueNotifier<int>(0);
+  final _ready = <bool, ui.Image>{};
+  final _streams = <(ImageStream, ImageStreamListener)>[];
 
   @override
   void initState() {
     super.initState();
+    _keep(false);
+    _keep(true);
     // One wipe on load: statue first, then the photo.
     Future.delayed(const Duration(milliseconds: 1500), () {
       if (mounted && !_second) _switch();
@@ -183,37 +192,48 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    for (final name in ['a', 'b']) {
-      precacheImage(AssetImage('assets/images/portrait-$name.webp'), context);
-    }
-  }
-
-  @override
   void dispose() {
     _ticker.dispose();
     _wipe.dispose();
+    _frame.dispose();
+    for (final (stream, listener) in _streams) {
+      stream.removeListener(listener);
+    }
     super.dispose();
   }
 
   void _tick(Duration elapsed) {
-    setState(() {
-      _now = _base + elapsed;
-      _drops.removeWhere((d) => _now - d.born > _life);
-    });
+    _now = _base + elapsed;
+    _drops.removeWhere((d) => _now - d.born > _life);
     if (_drops.isEmpty) {
       _base = _now;
       _ticker.stop();
     }
+    _frame.value++;
   }
 
   void _move(Offset at) {
-    if (_drops.isNotEmpty && (_drops.last.at - at).distance < 6) _drops.removeLast();
-    _drops.add(_Drop(at, _now));
-    if (_drops.length > 24) _drops.removeAt(0);
+    var from = at;
+    if (_drops.isNotEmpty && _now - _drops.last.born < const Duration(milliseconds: 120)) {
+      from = _drops.last.at;
+      if ((at - from).distance < 4) return;
+    }
+    _drops.add(_Drop(at, _now, from));
+    if (_drops.length > 48) _drops.removeAt(0);
     if (!_ticker.isActive) _ticker.start();
-    setState(() {});
+    _frame.value++;
+  }
+
+  /// The two pictures, kept ready so the tail can paint them straight away.
+  void _keep(bool b) {
+    final stream = AssetImage('assets/images/portrait-${b ? 'b' : 'a'}.webp')
+        .resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener((info, _) {
+      if (!mounted) return;
+      setState(() => _ready[b] = info.image);
+    });
+    stream.addListener(listener);
+    _streams.add((stream, listener));
   }
 
   Widget _picture(bool b) => Image.asset(
@@ -231,27 +251,6 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
     });
   }
 
-  Path _liquid(double radius, double grow) {
-    var path = Path();
-    final t = _now.inMilliseconds / 1000;
-    for (var i = 0; i < _drops.length; i++) {
-      final d = _drops[i];
-      final age = ((_now - d.born).inMilliseconds / _life.inMilliseconds).clamp(0.0, 1.0);
-      final r = radius * (1 - age * age);
-      if (r < 2) continue;
-      final blob = Path();
-      for (var k = 0; k <= 36; k++) {
-        final a = k / 36 * pi * 2;
-        final wobble = 1 + .13 * sin(a * 3 + t * 6 + i) + .08 * sin(a * 5 - t * 4);
-        final p = d.at + Offset(cos(a), sin(a)) * (r * wobble + grow);
-        k == 0 ? blob.moveTo(p.dx, p.dy) : blob.lineTo(p.dx, p.dy);
-      }
-      blob.close();
-      path.addPath(blob, Offset.zero);
-    }
-    return path;
-  }
-
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -262,25 +261,18 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
           child: LayoutBuilder(
             builder: (context, box) {
               final radius = box.maxWidth * .075;
-              return MouseRegion(
-                onHover: (e) => _move(e.localPosition),
+              return Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerHover: (e) => _move(e.localPosition),
+                onPointerDown: (e) => _move(e.localPosition),
+                onPointerMove: (e) => _move(e.localPosition),
                 child: GestureDetector(
-                  onTapDown: (d) => _move(d.localPosition),
-                  onHorizontalDragUpdate: (d) => _move(d.localPosition),
+                  onHorizontalDragUpdate: (_) {},
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       _picture(_second),
-                      if (_drops.isNotEmpty) ...[
-                        ClipPath(
-                          clipper: _Shape(_liquid(radius, 4)),
-                          child: const ColoredBox(color: yellow),
-                        ),
-                        ClipPath(
-                          clipper: _Shape(_liquid(radius, 0)),
-                          child: ColoredBox(color: paper, child: _picture(!_second)),
-                        ),
-                      ],
+                      CustomPaint(painter: _Liquid(this, _ready[!_second], radius, _frame)),
                       AnimatedBuilder(
                         animation: _wipe,
                         builder: (context, _) {
@@ -344,15 +336,55 @@ class _PortraitState extends State<Portrait> with TickerProviderStateMixin {
   );
 }
 
-class _Shape extends CustomClipper<Path> {
-  const _Shape(this.path);
-  final Path path;
+/// The tail under the finger: circles joined by thick round lines, showing the other picture.
+class _Liquid extends CustomPainter {
+  _Liquid(this.state, this.image, this.radius, Listenable repaint) : super(repaint: repaint);
+  final _PortraitState state;
+  final ui.Image? image;
+  final double radius;
+
+  void _tail(Canvas canvas, Color color, double grow) {
+    final fill = Paint()..color = color;
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    for (final d in state._drops) {
+      final age = ((state._now - d.born).inMicroseconds / _PortraitState._life.inMicroseconds).clamp(
+        0.0,
+        1.0,
+      );
+      final r = radius * (1 - age * age);
+      if (r < 2) continue;
+      canvas.drawCircle(d.at, r + grow, fill);
+      if (d.from != d.at) canvas.drawLine(d.from, d.at, line..strokeWidth = (r + grow) * 2);
+    }
+  }
 
   @override
-  Path getClip(Size size) => path;
+  void paint(Canvas canvas, Size size) {
+    final picture = image;
+    if (picture == null || state._drops.isEmpty) return;
+    final area = Offset.zero & size;
+    canvas.save();
+    canvas.clipRect(area);
+    _tail(canvas, yellow, 4);
+    canvas.saveLayer(area, Paint());
+    _tail(canvas, paper, 0);
+    canvas.drawImageRect(
+      picture,
+      Rect.fromLTWH(0, 0, picture.width.toDouble(), picture.height.toDouble()),
+      area,
+      Paint()
+        ..blendMode = BlendMode.srcATop
+        ..filterQuality = FilterQuality.medium,
+    );
+    canvas.restore();
+    canvas.restore();
+  }
 
   @override
-  bool shouldReclip(_Shape old) => true;
+  bool shouldRepaint(_Liquid old) => old.image != image || old.radius != radius;
 }
 
 /// Rising wavy edge used when the picture switches.
